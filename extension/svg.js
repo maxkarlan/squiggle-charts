@@ -136,6 +136,7 @@
         const box = el.getBoundingClientRect();
         if (box.width > 120) continue;
         let { y, height: h } = box;
+        const { top: high, bottom: low } = box;
         if (el.localName === 'path') {
           // One path holds body and wick. The body is what reaches the left edge.
           const p = onScreen(el).flat();
@@ -148,11 +149,12 @@
           h = Math.max(...ys) - y;
         }
         const css = getComputedStyle(el);
-        rects.push({ x: box.x, y, w: box.width, h, c: css.fill + css.stroke, el });
+        rects.push({ x: box.x, y, w: box.width, h, c: css.fill + css.stroke, high, low, el });
       }
-      const pts = S.findCandles(rects);
-      if (!pts) continue;
-      const hidden = rects.map((r) => r.el);
+      const line = S.findCandles(rects);
+      if (!line) continue;
+      const { pts } = line;
+      const hidden = rects.filter((r, i) => line.used.has(i)).map((r) => r.el);
       for (const el of svg.querySelectorAll('line, path')) {
         if (hidden.includes(el) || hides(el)) continue;
         const box = el.getBoundingClientRect();
@@ -160,24 +162,34 @@
         const x = box.x + box.width / 2;
         for (let i = 0; i < pts.length; i += 2) {
           if (Math.abs(pts[i] - x) > 1) continue;
-          if (box.top - 2 <= pts[i + 1] && box.bottom + 2 >= pts[i + 1]) hidden.push(el);
+          const candle = line.candles[i / 2];
+          if (box.top - 2 <= candle.bottom && box.bottom + 2 >= candle.top) {
+            hidden.push(el);
+            candle.top = Math.min(candle.top, box.top);
+            candle.bottom = Math.max(candle.bottom, box.bottom);
+          }
           break;
         }
       }
-      found.push({ key: parent, after: members[members.length - 1], pts, hidden });
+      found.push({ key: parent, after: members[members.length - 1], pts, candles: line.candles, hidden });
     }
     return found;
   }
 
   // ---- Drawing ----
 
-  function place(after, pts, chartHeight, old, hash) {
+  function place(after, line, chartHeight, old, hash, index) {
+    const { pts } = line;
     const t = S.thickness(chartHeight, pts[pts.length - 2] - pts[0]);
     let top = Infinity;
     let bottom = -Infinity;
     for (let i = 1; i < pts.length; i += 2) {
       top = Math.min(top, pts[i]);
       bottom = Math.max(bottom, pts[i]);
+    }
+    for (const c of line.candles || []) {
+      top = Math.min(top, c.top);
+      bottom = Math.max(bottom, c.bottom);
     }
     const pad = Math.ceil(t * 1.4) + 1;
     const x = pts[0] - pad;
@@ -191,7 +203,13 @@
     canvas.width = w * k;
     canvas.height = h * k;
     canvas.style.cssText = `display:block;width:${w}px;height:${h}px;margin:0;pointer-events:none`;
-    S.paint(canvas.getContext('2d'), pts, t, k, hash, x, y);
+    const pen = canvas.getContext('2d');
+    const built = S.build(line, t, hash);
+    const paint = (at) => {
+      S.native(pen).clearRect.call(pen, 0, 0, canvas.width, canvas.height);
+      S.render(pen, built, k, at, x, y);
+    };
+    paint(index);
 
     const frame = document.createElementNS(NS, 'foreignObject');
     frame.setAttribute('width', w);
@@ -216,7 +234,7 @@
     frame.setAttribute('transform', `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})`);
     if (old) old.remove();
     after.after(holder);
-    return holder;
+    return { holder, paint };
   }
 
   const hide = (el) => el.style.setProperty('opacity', '0', 'important');
@@ -232,7 +250,7 @@
     const before = charts.get(svg) || new Map();
     if (box.width < 60 || box.height < 12) {
       before.forEach(drop);
-      charts.delete(svg);
+      if (charts.delete(svg)) S.controls?.untrack(svg);
       return;
     }
 
@@ -260,24 +278,31 @@
 
     const now = new Map();
     let line = -1;
-    for (const { key, after, pts, hidden } of wanted) {
+    const index = S.controls?.track(svg, () => {}).index || 0;
+    for (const { key, after, pts, candles, hidden } of wanted) {
       if (pts) line++;
       const old = before.get(key);
       before.delete(key);
-      const sig = pts ? pts.map((v, i) => Math.round((v - (i % 2 ? box.y : box.x)) * 2)).join() + '|' + Math.round(box.height) : '';
+      const sig = pts ? pts.map((v, i) => Math.round((v - (i % 2 ? box.y : box.x)) * 2)).join() + '|' + Math.round(box.height) +
+        (candles ? candles.map((c) => Math.round(c.top - box.y) + ',' + Math.round(c.bottom - box.y)).join() : '') : '';
       let holder = old?.holder;
+      let paint = old?.paint;
       if (pts && !(old && old.sig === sig && holder?.isConnected && holder.previousSibling === after)) {
-        holder = place(after, pts, box.height, holder, S.hashFor(svg, line));
-        if (!holder) continue;
+        const placed = place(after, { pts, candles }, box.height, holder, S.hashFor(svg, line), index);
+        if (!placed) continue;
+        ({ holder, paint } = placed);
       }
       hidden.forEach(hide);
-      now.set(key, { sig, holder, hidden });
+      now.set(key, { sig, holder, paint, hidden });
     }
     before.forEach(drop);
     if (now.size) {
+      S.controls?.track(svg, (at) => now.forEach((entry) => entry.paint?.(at)));
+      S.controls?.dress(svg);
       charts.set(svg, now);
       resized.observe(svg);
     } else {
+      S.controls?.untrack(svg);
       charts.delete(svg);
     }
   }

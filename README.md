@@ -6,6 +6,8 @@ A Chrome extension that redraws the line in price charts as one long Chromie-sty
 
 *Chromie Squiggle* is by [Snowfro](https://www.snowfro.com/projects/chromie-squiggle) (Art Blocks #0). This is an unofficial fan project, not affiliated with or endorsed by Snowfro or Art Blocks.
 
+![A moving squiggle on a candle chart, stepping through the background greys](controls.gif)
+
 ## Install
 
 1. Download this repository (Code > Download ZIP) and unzip it, then open chrome://extensions and turn on Developer mode.
@@ -17,16 +19,26 @@ The toolbar popup has an on/off switch, a switch for the current site, and the t
 ## What it changes
 
 - Line and area charts: the line becomes the squiggle and the shading under it goes away.
-- Candlestick charts: the candles become a squiggle through the closing prices. Moving averages on top stay thin.
-- Volume bars, axes, crosshairs and tooltips are left alone.
+- Candlestick and bar charts: the candles become a squiggle that swings between their highs and lows and ends on the latest price. A switch in the popup makes it follow closing prices only.
+- Volume bars, axes, crosshairs, tooltips and moving averages over candles are left alone, though the squiggle can cover a thin line where they cross.
 
 The squiggle is smoothed, so small wiggles are lost. Read exact prices from the axis or tooltip.
+
+## Controls
+
+These are the original's controls, for charts at least 200 by 100 pixels:
+
+- **Click a chart** to start or stop its colours moving.
+- **Up and down arrows** change the speed, from 0.1 to 20. Hold Shift for bigger steps.
+- **Space** steps the background through the original's 20 greys, then back to the chart's own. Text and lines get lighter or darker to stay readable.
+
+The chart still gets every click. Keys are only taken after you click a chart, and only while the pointer stays on it, so scrolling and the site's own shortcuts work as usual. The small button in a chart's bottom right corner, shown while you point at the chart, turns the controls off or on for every site. The popup has the same switch.
 
 ## What it can't change
 
 - Charts that are image files, which some coin lists use for their small 7-day charts.
 - Charts drawn with WebGL or inside a web worker.
-- Candles drawn on a canvas one path at a time (ECharts does this).
+- Chart pictures a site saves or copies from its canvas: they leave out the squiggle.
 
 ## How close it is to the original
 
@@ -45,11 +57,12 @@ The original script and artwork are Snowfro's, and no open licence for the scrip
 
 - `background.js` registers the page scripts with the chosen style, leaving out switched-off sites.
 - `squiggle.js` decides what counts as a chart line or candles, and draws the squiggle in place of it.
-- `canvas.js` wraps the canvas drawing calls and swaps in the squiggle.
+- `canvas.js` wraps the canvas drawing calls, holds back what looks like candles until it is sure, and puts the squiggle on a layer just above the chart.
 - `svg.js` hides SVG chart lines and lays the squiggle in their place.
+- `controls.js` handles movement, speed, backgrounds and the corner button. `bridge.js` saves the button's setting.
 
 It makes no network requests and stores only its settings.
 
 ## Tests
 
-In `tests/`, run `npm install`, then `npm run serve` in one terminal and `node more.js` or `node run.js mix` in another. `styles.js` draws every type. `fidelity.js` also needs the original script as `orig/museum.js` and p5.js 1.0.0 as `orig/p5.js`, which are not included.
+In `tests/`, run `npm install`, then `npm run serve` in one terminal and `node more.js` or `node run.js mix` in another. `play.js` works the controls on eight charts, and `styles.js` draws every type. `fidelity.js` also needs the original script as `orig/museum.js` and p5.js 1.0.0 as `orig/p5.js`, which are not included.
