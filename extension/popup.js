@@ -3,7 +3,8 @@ const $ = (id) => document.getElementById(id);
 const S = globalThis.__squiggle;
 
 (async () => {
-  const saved = { on: true, style: 'mix', offSites: [], ...(await chrome.storage.local.get(['on', 'style', 'offSites'])) };
+  const saved = { on: true, style: 'mix', closes: false, controls: true, offSites: [],
+    ...(await chrome.storage.local.get(['on', 'style', 'closes', 'controls', 'offSites'])) };
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const url = tab?.url && /^https?:/.test(tab.url) ? new URL(tab.url) : null;
 
@@ -18,6 +19,11 @@ const S = globalThis.__squiggle;
   document.body.classList.toggle('off', !saved.on);
   $('on').checked = saved.on;
   $('on').onchange = (e) => save({ on: e.target.checked });
+
+  $('controls').checked = saved.controls;
+  $('controls').onchange = (e) => save({ controls: e.target.checked });
+  $('swings').checked = !saved.closes;
+  $('swings').onchange = (e) => save({ closes: !e.target.checked });
 
   if (url) {
     const host = url.hostname;
@@ -50,6 +56,6 @@ const S = globalThis.__squiggle;
     }
     const bytes = S.bytesFor('popup');
     [bytes[28], bytes[29], bytes[30]] = [12, 0, 200]; // red first, quick to change colour
-    S.paint(canvas.getContext('2d'), wave, 5.5, devicePixelRatio, S.forceType(bytes, style));
+    S.render(canvas.getContext('2d'), S.build({ pts: wave }, 5.5, S.forceType(bytes, style)), devicePixelRatio);
   }
 })();

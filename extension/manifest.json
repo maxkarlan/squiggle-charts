@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Squiggle Charts",
-  "version": "1.1",
+  "version": "1.2.1",
   "description": "Redraws price charts, on any site, as one long rainbow squiggle.",
   "minimum_chrome_version": "119",
   "permissions": ["storage", "scripting", "activeTab"],

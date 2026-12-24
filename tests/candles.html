@@ -1,0 +1,30 @@
+<!doctype html><meta charset=utf8><body style="margin:12px;font:12px sans-serif;background:#fff;display:grid;grid-template-columns:620px 620px;gap:10px">
+<script src=data.js></script>
+<script src=node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js></script>
+<script src=node_modules/highcharts/highstock.js></script>
+<script src=node_modules/echarts/dist/echarts.min.js></script>
+<script src=node_modules/klinecharts/dist/umd/klinecharts.min.js></script>
+<script src=node_modules/apexcharts/dist/apexcharts.min.js></script>
+<script src=node_modules/plotly.js-dist-min/plotly.min.js></script>
+<script src=node_modules/chart.js/dist/chart.umd.js></script>
+<script src=node_modules/luxon/build/global/luxon.min.js></script>
+<script src=node_modules/chartjs-adapter-luxon/dist/chartjs-adapter-luxon.umd.min.js></script>
+<script src=node_modules/chartjs-chart-financial/dist/chartjs-chart-financial.js></script>
+<script>
+const box = (t) => { const d = document.createElement('div'); d.innerHTML = '<b>' + t + '</b>'; const e = document.createElement('div'); e.style.cssText = 'height:260px;width:600px;position:relative'; e.id = t.replace(/\W/g, ''); d.append(e); document.body.append(d); return e; };
+const A = D.slice(60, 140), t = (f) => { try { f(); } catch (e) { console.log('SETUP', e.message); } };
+t(() => { const L = LightweightCharts, c = L.createChart(box('lightweight candles'), { height: 260, width: 600 }); c.addSeries(L.CandlestickSeries).setData(A); c.timeScale().fitContent(); });
+t(() => { const L = LightweightCharts, c = L.createChart(box('lightweight bars'), { height: 260, width: 600 }); c.addSeries(L.BarSeries).setData(A); c.timeScale().fitContent(); });
+t(() => { const c = echarts.init(box('echarts')); c.setOption({ animation: false, xAxis: { data: A.map((d, i) => i) }, yAxis: { scale: true }, series: [{ type: 'candlestick', data: A.map((d) => [d.open, d.close, d.low, d.high]) }] }); });
+t(() => { const c = klinecharts.init(box('klinecharts')); window.K = c; const bars = A.map((d) => ({ timestamp: d.time * 1e3, open: d.open, high: d.high, low: d.low, close: d.close, volume: d.v })); if (c.setDataLoader) { c.setSymbol({ ticker: 'X' }); c.setPeriod({ span: 1, type: 'day' }); c.setDataLoader({ getBars: ({ callback }) => callback(bars) }); } else c.applyNewData(bars); });
+t(() => new ApexCharts(box('apexcharts'), { chart: { type: 'candlestick', height: 260, width: 600, animations: { enabled: false } }, xaxis: { type: 'datetime' }, series: [{ data: A.map((d) => ({ x: d.time * 1e3, y: [d.open, d.high, d.low, d.close] })) }] }).render());
+t(() => Plotly.newPlot(box('plotly'), [{ type: 'candlestick', x: A.map((d) => new Date(d.time * 1e3)), open: A.map((d) => d.open), high: A.map((d) => d.high), low: A.map((d) => d.low), close: A.map((d) => d.close) }], { height: 260, width: 600, margin: { t: 10, b: 30 }, xaxis: { rangeslider: { visible: false } } }));
+t(() => { const cv = document.createElement('canvas'); box('chartjs financial').append(cv); new Chart(cv, { type: 'candlestick', data: { datasets: [{ data: A.map((d) => ({ x: d.time * 1e3, o: d.open, h: d.high, l: d.low, c: d.close })) }] }, options: { maintainAspectRatio: false, animation: false } }); });
+t(() => Highcharts.stockChart(box('highstock ohlc'), { series: [{ type: 'candlestick', data: A.map((d) => [d.time * 1e3, d.open, d.high, d.low, d.close]) }], chart: { height: 260, width: 600 }, rangeSelector: { enabled: false }, navigator: { enabled: false } }));
+// Ways a site's own code might draw candles, with volume bars and a grid.
+const own = (name, candle, bulk) => { const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 520; cv.style.cssText = 'width:600px;height:260px'; box(name).append(cv); const g = cv.getContext('2d'); g.scale(2, 2); g.fillStyle = '#131722'; g.fillRect(0, 0, 600, 260); const y = (v) => 230 - (v - 100) * 3; g.strokeStyle = '#2a2e39'; for (let i = 0; i < 10; i++) { g.beginPath(); g.moveTo(i * 60, 0); g.lineTo(i * 60, 260); g.stroke(); } const B = A.map((d, i) => ({ x: 6 + i * 7, o: y(d.open), c: y(d.close), h: y(d.high), l: y(d.low), v: d.v * 0.4, up: d.close > d.open })); for (const b of B) { g.fillStyle = b.up ? 'rgba(38,166,154,.5)' : 'rgba(239,83,80,.5)'; g.fillRect(b.x - 2.5, 260 - b.v, 5, b.v); } bulk ? bulk(g, B) : B.forEach((b) => { const c = b.up ? '#26a69a' : '#ef5350'; g.fillStyle = c; g.strokeStyle = c; candle(g, b); }); };
+own('own stroke wick fillRect body', (g, b) => { g.beginPath(); g.moveTo(b.x, b.h); g.lineTo(b.x, b.l); g.stroke(); g.fillRect(b.x - 2.5, Math.min(b.o, b.c), 5, Math.abs(b.o - b.c) || 1); });
+own('own save translate rect path', (g, b) => { g.save(); g.translate(b.x, 0); g.fillRect(-0.5, b.h, 1, b.l - b.h); g.beginPath(); g.rect(-2.5, Math.min(b.o, b.c), 5, Math.abs(b.o - b.c) || 1); g.fill(); g.restore(); });
+own('own strokeRect hollow', (g, b) => { g.beginPath(); g.moveTo(b.x, b.h); g.lineTo(b.x, Math.min(b.o, b.c)); g.moveTo(b.x, Math.max(b.o, b.c)); g.lineTo(b.x, b.l); g.stroke(); g.strokeRect(b.x - 2.5, Math.min(b.o, b.c), 5, Math.abs(b.o - b.c) || 1); });
+own('own one path per colour', null, (g, B) => { for (const up of [true, false]) { g.fillStyle = g.strokeStyle = up ? '#26a69a' : '#ef5350'; g.beginPath(); for (const b of B) if (b.up === up) { g.moveTo(b.x, b.h); g.lineTo(b.x, b.l); } g.stroke(); g.beginPath(); for (const b of B) if (b.up === up) g.rect(b.x - 2.5, Math.min(b.o, b.c), 5, Math.abs(b.o - b.c) || 1); g.fill(); } });
+</script>

@@ -74,21 +74,51 @@
     return hi - lo >= 3 && levels.size >= 4;
   }
 
-  // Reads candlesticks out of a pile of rectangles { x, y, w, h, c } listed in
-  // the order they were drawn. Returns the line through the closing prices, or
-  // null when the rectangles are something else, such as volume bars.
-  function findCandles(rects) {
-    if (rects.length < 10) return null;
+  // Reads candlesticks out of a pile of boxes { x, y, w, h, c } listed in the
+  // order they were drawn. Returns { pts, candles, used }: the line through the
+  // closing prices, each candle's { x, top, bottom, up }, and which boxes made
+  // them. Returns null when the boxes are something else, such as volume bars.
+  function findCandles(boxes) {
+    if (boxes.length < 10) return null;
+    const all = boxes.map((b, i) => i);
+    const floating = withoutBars(boxes, all);
     // Neighbouring candles can touch, and so can the four strips of one candle's
     // border. Try the strictest grouping first.
-    return readCandles(rects, () => false) ||
-      readCandles(rects, (gap, w, colW) => gap < 0.01 && Math.min(w, colW) < Math.max(w, colW) * 0.6) ||
-      readCandles(rects, (gap) => gap < 0.01);
+    const joins = [
+      () => false,
+      (gap, w, colW) => gap < 0.01 && Math.min(w, colW) < Math.max(w, colW) * 0.6,
+      (gap) => gap < 0.01
+    ];
+    for (const set of floating.length < all.length ? [floating, all] : [all]) {
+      for (const join of joins) {
+        const found = readCandles(boxes, set, join);
+        if (found) return found;
+      }
+    }
+    return null;
   }
 
-  function readCandles(rects, joins) {
+  // Drops volume bars, which all stand on the lowest line, and grid lines, which
+  // all start and end together.
+  function withoutBars(boxes, ids) {
+    const count = new Map();
+    const add = (key) => count.set(key, (count.get(key) || 0) + 1);
+    const bottom = (b) => Math.round(b.y + b.h);
+    let floor = -Infinity;
+    for (const i of ids) floor = Math.max(floor, bottom(boxes[i]));
+    for (const i of ids) add(`${Math.round(boxes[i].y)},${bottom(boxes[i])}`);
+    const onFloor = ids.filter((i) => floor - bottom(boxes[i]) <= 1).length >= 8;
+    return ids.filter((i) => {
+      const b = boxes[i];
+      if (onFloor && floor - bottom(b) <= 1) return false;
+      return !(b.h > 40 && count.get(`${Math.round(b.y)},${bottom(b)}`) >= 4);
+    });
+  }
+
+  function readCandles(rects, ids, joins) {
+    if (ids.length < 10) return null;
     const cols = [];
-    const order = rects.map((r, i) => i).sort((a, b) => rects[a].x - rects[b].x || a - b);
+    const order = ids.slice().sort((a, b) => rects[a].x - rects[b].x || a - b);
     for (const i of order) {
       const r = rects[i];
       const col = cols[cols.length - 1];
@@ -100,16 +130,23 @@
       }
     }
     const n = cols.length;
-    if (n < 10 || rects.length / n > 8) return null;
+    if (n < 10 || ids.length / n > 14) return null;
     if (cols[n - 1].right - cols[0].x < MIN_SPAN) return null;
 
     // Bodies are drawn after wicks and are the widest part of a candle.
     const body = cols.map((col) => {
       const wide = (col.right - col.x) / 2;
       let best = -1;
-      for (const i of col.ids) if (rects[i].w >= wide && i > best) best = i;
+      let high = Infinity;
+      let low = -Infinity;
+      for (const i of col.ids) {
+        const r = rects[i];
+        if (r.w >= wide && i > best) best = i;
+        high = Math.min(high, r.high ?? r.y);
+        low = Math.max(low, r.low ?? r.y + r.h);
+      }
       const r = rects[best < 0 ? col.ids[0] : best];
-      return { x: (col.x + col.right) / 2, top: r.y, bottom: r.y + r.h, c: r.c };
+      return { x: (col.x + col.right) / 2, top: r.y, bottom: r.y + r.h, c: r.c, high, low };
     });
 
     const gaps = body.slice(1).map((b, i) => b.x - body[i].x);
@@ -144,20 +181,22 @@
     const read = (firstIsUp) => {
       let jumps = 0;
       const pts = [];
+      const candles = [];
       let close = null;
       for (const b of body) {
         const up = (b.c === first) === firstIsUp;
         if (close !== null) jumps += Math.abs((up ? b.bottom : b.top) - close);
         close = up ? b.top : b.bottom;
         pts.push(b.x, close);
+        candles.push({ x: b.x, top: b.high, bottom: b.low, up });
       }
-      return { pts, jumps };
+      return { pts, candles, jumps };
     };
     const a = read(true);
     const b = read(false);
     const best = a.jumps <= b.jumps ? a : b;
     if (best.jumps / (n - 1) > (hi - lo) * 0.25) return null;
-    return isChartLike(best.pts) ? best.pts : null;
+    return isChartLike(best.pts) ? { pts: best.pts, candles: best.candles, used: new Set(ids) } : null;
   }
 
   // ---- The Chromie Squiggle ----
@@ -273,12 +312,43 @@
     return { x0: x0 - dx, dx, ys: [2 * ys[0] - ys[1], ...ys, 2 * ys[count] - ys[count - 1]] };
   }
 
-  // Draws discs through `ys`. In `fit` mode the discs are as dense per length of
-  // line as they are on average in the original, whose heights swing much more
-  // than most charts, and discs too close together to tell apart are skipped.
-  // Without it, every disc of the original is drawn.
-  function discs(ctx, { x0, dx, ys }, H, tr, fit) {
-    const { stroke, fill } = native(ctx);
+  // Heights that swing between the highs and lows of candles, in the order each
+  // was reached: a rising candle is taken to dip first, a falling one to rise.
+  function swings(candles, close, gap) {
+    const n = candles.length;
+    const space = (candles[n - 1].x - candles[0].x) / (n - 1);
+    const each = Math.max(1, Math.ceil((2 * gap) / space - 0.1)); // candles per swing
+    const dx = (each * space) / 2;
+    const ys = [];
+    for (let i = 0; i < n; i += each) {
+      const group = candles.slice(i, i + each);
+      let hi = 0;
+      let lo = 0;
+      group.forEach((c, j) => {
+        if (c.top < group[hi].top) hi = j;
+        if (c.bottom > group[lo].bottom) lo = j;
+      });
+      const pair = [group[hi].top, group[lo].bottom];
+      ys.push(...(hi < lo || (hi === lo && !group[hi].up) ? pair : pair.reverse()));
+    }
+    // Finish on the latest price.
+    ys[ys.length - 1] = close;
+    const last = ys.length - 1;
+    return {
+      x0: candles[0].x - space / 2 - dx / 2,
+      dx,
+      ys: [2 * ys[0] - ys[1], ...ys, 2 * ys[last] - ys[last - 1]]
+    };
+  }
+
+  // Lists the discs through `ys`, in drawing order. In `fit` mode the discs are
+  // as dense per length of line as they are on average in the original, whose
+  // heights swing much more than most charts, and discs too close together to
+  // tell apart are skipped. Without it, every disc of the original is listed.
+  // Each disc is { shape, fill, stroke, turn, c, alpha }, where `turn` is its
+  // place on the colour wheel, or null when `c` is its fixed colour.
+  function discs({ x0, dx, ys }, H, tr, fit) {
+    const list = [];
     const disc = (x, y, size) => {
       // Four curves rather than an arc, as p5.js draws its circles.
       const shape = new Shape();
@@ -292,23 +362,11 @@
       closePath.call(shape);
       return shape;
     };
-    const paintDisc = (x, y, size, c) => {
-      ctx.fillStyle = c;
-      fill.call(ctx, disc(x, y, size));
+    const add = (x, y, size, fill, stroke, turn, c, alpha = 1) => {
+      list.push({ shape: disc(x, y, size), fill, stroke, turn, c, alpha });
     };
-    const ring = (x, y, size, c, filled) => {
-      const shape = disc(x, y, size);
-      if (filled) {
-        ctx.fillStyle = c;
-        fill.call(ctx, shape);
-      }
-      ctx.strokeStyle = c;
-      stroke.call(ctx, shape);
-    };
-    const wheel = (v) => (v / 255) * 360;
     const grey = `rgb(${tr.grey} ${tr.grey} ${tr.grey})`;
     const usual = 0.2 * H; // average length of one segment of an original
-    ctx.lineWidth = H / 1200;
 
     let count = 0;
     for (let j = 0; j + 3 < ys.length; j++) {
@@ -332,8 +390,7 @@
         const t = i / steps;
         const x = x0 + dx * (j + 1 + t);
         const y = spline(ys[j], ys[j + 1], ys[j + 2], ys[j + 3], t);
-        const turn = ((count + i) / tr.spread + tr.start) % 255;
-        const hue = wheel(tr.reverse ? 255 - turn : turn).toFixed(1);
+        const turn = (count + i) / tr.spread + tr.start;
         const end = i === 0 || i === steps - 1;
         if (tr.fuzzy) {
           const ox = (rnd() * H) / 10;
@@ -341,41 +398,70 @@
           if (Math.hypot(ox, oy) >= H / 11.5) continue;
           // The original's fuzz falls below and right of its curve. On a chart, centre it.
           const shift = fit ? 0.042 * H : 0;
-          paintDisc(x + ox - shift, y + oy - shift, map(rnd(), 0, 1, H / 160, H / 16), `hsl(${hue} 100% 50% / ${alpha})`);
-          continue;
+          add(x + ox - shift, y + oy - shift, map(rnd(), 0, 1, H / 160, H / 16), true, false, turn, null, alpha);
+        } else if (tr.slinky) {
+          if (tr.pipe) add(x, y, H / 7, end, true, null, '#000');
+          add(x, y, H / DISC, end, true, turn, null);
+        } else {
+          add(x, y, tr.bold ? H / 5 : H / DISC, true, false, turn, null);
+          if (tr.ribbed && !tr.bold && (i % tr.every === 0 || end)) add(x, y, H / 12, true, false, null, grey);
         }
-        const c = `hsl(${hue} 100% 50%)`;
-        if (tr.slinky) {
-          if (tr.pipe) ring(x, y, H / 7, '#000', end);
-          ring(x, y, H / DISC, c, end);
-          continue;
-        }
-        paintDisc(x, y, tr.bold ? H / 5 : H / DISC, c);
-        if (tr.ribbed && !tr.bold && (i % tr.every === 0 || end)) paintDisc(x, y, H / 12, grey);
       }
       count += steps + 1;
+    }
+    return list;
+  }
+
+  // Draws listed discs. `index` is how far the colours have moved, as in the
+  // original, where a moving squiggle adds its speed to it on every frame.
+  function drawDiscs(ctx, list, H, tr, index = 0) {
+    const { stroke, fill } = native(ctx);
+    ctx.lineWidth = H / 1200;
+    for (const d of list) {
+      let c = d.c;
+      if (d.turn !== null) {
+        const turn = (d.turn + index) % 255;
+        const hue = (((tr.reverse ? 255 - turn : turn) / 255) * 360).toFixed(1);
+        c = d.alpha === 1 ? `hsl(${hue} 100% 50%)` : `hsl(${hue} 100% 50% / ${d.alpha})`;
+      }
+      if (d.fill) {
+        ctx.fillStyle = c;
+        fill.call(ctx, d.shape);
+      }
+      if (d.stroke) {
+        ctx.strokeStyle = c;
+        stroke.call(ctx, d.shape);
+      }
     }
   }
 
   // Line thickness for a chart, in CSS pixels.
   const thickness = (chartHeight, span) => Math.max(2.5, Math.min(16, chartHeight * 0.045, span * 0.045));
 
-  // Draws a squiggle through a chart line. `k` is canvas pixels per CSS pixel,
-  // and (ox, oy) is the CSS position of the canvas's top left corner.
-  function paint(ctx, pts, thick, k, bytes, ox = 0, oy = 0) {
-    const o = native(ctx);
+  // Works out the squiggle for a line { pts, candles }, ready to draw.
+  function build({ pts, candles }, thick, bytes) {
     const tr = traitsOf(bytes);
     const H = thick * DISC;
     // Same spacing as the original, except that Slinky and Pipe need room
     // between their solid discs for the coils to show on a gentle line.
     const gap = ((0.75 * H) / tr.segments) * (tr.slinky ? 2.6 : 1);
+    const along = candles && !globalThis.__squiggleCloses
+      ? swings(candles, pts[pts.length - 1], gap)
+      : heights(pts, gap);
+    return { list: discs(along, H, tr, true), H, tr };
+  }
+
+  // Draws a built squiggle. `k` is canvas pixels per CSS pixel, and (ox, oy) is
+  // the CSS position of the canvas's top left corner.
+  function render(ctx, { list, H, tr }, k, index = 0, ox = 0, oy = 0) {
+    const o = native(ctx);
     o.save.call(ctx);
     o.setTransform.call(ctx, k, 0, 0, k, -ox * k, -oy * k);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.shadowColor = 'transparent';
     o.setLineDash.call(ctx, []);
-    discs(ctx, heights(pts, gap), H, tr, true);
+    drawDiscs(ctx, list, H, tr, index);
     o.restore.call(ctx);
   }
 
@@ -393,10 +479,19 @@
     return forceType(bytesFor(`${page}#${names.get(chart)}.${line}`), globalThis.__squiggleStyle);
   }
 
+  // The same shape again, from the calls that made it.
+  const make = Object.getOwnPropertyDescriptors(Path2D.prototype);
+  function replay(calls) {
+    const shape = new Shape();
+    for (const [name, args] of calls) make[name].value.apply(shape, args);
+    return shape;
+  }
+
   // The browser's own methods, kept before canvas.js wraps them.
   const own = (Type) => {
     const kept = {};
-    if (Type) for (const m of ['save', 'restore', 'setTransform', 'setLineDash', 'stroke', 'fill', 'fillRect']) kept[m] = Type.prototype[m];
+    if (Type) for (const m of ['save', 'restore', 'setTransform', 'setLineDash', 'stroke', 'fill', 'fillRect',
+      'strokeRect', 'clearRect', 'beginPath', 'rect', 'clip']) kept[m] = Type.prototype[m];
     return kept;
   };
   const Shape = globalThis.Path2D;
@@ -404,7 +499,18 @@
   const onscreen = own(globalThis.CanvasRenderingContext2D);
   const offscreen = own(Offscreen);
   const native = (ctx) => (Offscreen && ctx instanceof Offscreen ? offscreen : onscreen);
-  const { moveTo, bezierCurveTo, closePath } = Shape.prototype;
+  const { moveTo, lineTo, bezierCurveTo, closePath } = Shape.prototype;
+
+  // A shape with straight edges from subpaths. A subpath marked `closed` is closed.
+  function outline(subs) {
+    const shape = new Shape();
+    for (const s of subs) {
+      moveTo.call(shape, s[0], s[1]);
+      for (let i = 2; i < s.length; i += 2) lineTo.call(shape, s[i], s[i + 1]);
+      if (s.closed) closePath.call(shape);
+    }
+    return shape;
+  }
 
   // Reads the corner points out of SVG path data. Curves count as their ends.
   function parsePath(d) {
@@ -449,6 +555,9 @@
   }
 
   Object.defineProperty(globalThis, '__squiggle', {
-    value: { findLine, findCandles, thickness, paint, discs, traitsOf, hashFor, bytesFor, forceType, native, parsePath }
+    value: {
+      findLine, findCandles, thickness, build, render, discs, drawDiscs, traitsOf, hashFor, bytesFor, forceType, native,
+      outline, replay, parsePath
+    }
   });
 })();
