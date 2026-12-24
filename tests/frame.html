@@ -1,0 +1,2 @@
+<!doctype html><body><script>
+fetch('index.html').then(r=>r.text()).then(t=>{const f=document.createElement('iframe');f.style.cssText='width:1300px;height:1600px';f.src=URL.createObjectURL(new Blob(['<base href="'+location.origin+'/">'+t],{type:'text/html'}));document.body.append(f)})</script>

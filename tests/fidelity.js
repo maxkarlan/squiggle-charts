@@ -1,0 +1,11 @@
+// Original script under p5 1.0.0 vs squiggle.js on the same hashes and heights.
+// Needs orig/museum.js (the on-chain script) and orig/p5.js (p5 1.0.0) beside it. Neither is kept here.
+const {chromium}=require('playwright');const fs=require('fs');const E=require('path').join(__dirname,'../extension')+'/';
+const mk=(seed,o)=>{const b=[];let s=seed;for(let i=0;i<32;i++){s=s*16807%2147483647;b.push(s%256)}Object.assign(b,o);return b};
+const N={22:200,23:200,24:100,28:90,31:200};const T={normal:N,slinky:{...N,31:5},fuzzy:{...N,22:5},ribbed:{...N,24:5,25:85},bold:{...N,23:3},pipe:{...N,31:5,22:5},hyper:{...N,28:1},random:{}};
+(async()=>{const br=await chromium.launch();await Promise.all(Object.keys(T).map(async(n,ix)=>{const out=[];for(const seed of [99+ix,4242+ix]){const b=mk(seed,T[n]);const p=await br.newPage({viewport:{width:600,height:400}});await p.setContent('<body style="margin:0"></body>');
+await p.addScriptTag({content:`globalThis.__squiggleStyle='mix'`});await p.addScriptTag({path:E+'squiggle.js'});
+await p.addScriptTag({content:`var tokenData={hashes:["0x${b.map(x=>x.toString(16).padStart(2,0)).join('')}"]};`+fs.readFileSync('orig/museum.js')});await p.addScriptTag({path:'orig/p5.js'});await p.waitForTimeout(700);
+out.push(await p.evaluate(b=>{noLoop();const c=document.querySelector('canvas');const A=c.getContext('2d').getImageData(0,0,600,400).data;const m=document.createElement('canvas');m.width=600;m.height=400;const g=m.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,600,400);
+const tr=__squiggle.traitsOf(b),HH=400,W=600;g.lineCap='round';const h=3+b[27]/255;const n=Math.ceil(tr.segments-2);const ys=[];for(let j=0;j<n+3;j++)ys.push(HH/2-HH/h+b[j]/255*2*HH/h);
+__squiggle.discs(g,{x0:W/4,dx:W/2/tr.segments,ys},HH,tr,false);m.id='mine';document.body.append(m);const B=g.getImageData(0,0,600,400).data;window.dim=[c.width,c.height,document.querySelectorAll('canvas').length];let d=0,big=0,ink=0;for(let i=0;i<A.length;i+=4){const e=Math.max(...[0,1,2].map(k=>Math.abs(A[i+k]-B[i+k])));d=Math.max(d,e);if(e>8)big++;if(A[i]+A[i+1]+A[i+2]<765)ink++}return {maxDiff:d,pixelsOver8:big,ink}},b));if(seed<200){await p.setViewportSize({width:600,height:820});console.log(await p.evaluate(()=>dim));await p.screenshot({path:'orig/f-'+n+'.png'})};await p.close()}console.log(n,JSON.stringify(out))}));await br.close()})()

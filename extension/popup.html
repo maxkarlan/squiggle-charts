@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { --bg: #fff; --fg: #111; --muted: #6b6b6b; --line: rgba(0,0,0,.07); --hover: rgba(0,0,0,.04); --accent: #111; color-scheme: light dark; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #1a1a1a; --fg: #f2f2f2; --muted: #a0a0a0; --line: rgba(255,255,255,.08); --hover: rgba(255,255,255,.06); --accent: #f2f2f2; }
+    }
+    * { box-sizing: border-box; }
+    body { width: 300px; margin: 0; padding: 16px 16px 12px; background: var(--bg); color: var(--fg);
+      font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+    h1 { font-size: 14px; font-weight: 600; margin: 0 0 10px; letter-spacing: -0.01em; }
+    label { display: flex; align-items: center; gap: 10px; min-height: 36px; border-top: 1px solid var(--line); cursor: pointer; }
+    label[hidden] { display: none; }
+    label span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+    fieldset { border: 0; margin: 0; padding: 0; }
+    fieldset label { min-height: 44px; }
+    fieldset span { flex: 0 0 60px; }
+    fieldset canvas { flex: 1; width: 170px; height: 40px; }
+    small { flex: 1; color: var(--muted); font-size: 12px; }
+    @media (hover: hover) { label:hover { background: var(--hover); } }
+    .off fieldset { opacity: .4; }
+    p { color: var(--muted); font-size: 12px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <h1>Squiggle Charts</h1>
+  <label><span>On</span><input type="checkbox" id="on"></label>
+  <label id="site-row" hidden><span id="site-name"></span><input type="checkbox" id="site"></label>
+  <fieldset id="styles" aria-label="Squiggle style"></fieldset>
+  <p>Changes reload the current tab. Other open tabs change when you reload them.</p>
+  <script src="squiggle.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
