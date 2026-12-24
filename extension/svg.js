@@ -178,6 +178,11 @@
 
   // ---- Drawing ----
 
+  const move = (el, matrix) => {
+    const list = el.transform.baseVal;
+    list.appendItem(list.createSVGTransformFromMatrix(matrix));
+  };
+
   function place(after, line, chartHeight, old, hash, index) {
     const { pts } = line;
     const t = S.thickness(chartHeight, pts[pts.length - 2] - pts[0]);
@@ -225,13 +230,14 @@
     if (clip) {
       holder = document.createElementNS(NS, 'g');
       holder.setAttribute('clip-path', clip);
-      if (after.hasAttribute('transform')) holder.setAttribute('transform', after.getAttribute('transform'));
+      // Copied as values: some charts leave text here that Chrome can't read,
+      // such as translate(NaN,0), and copying that would log an error.
+      for (const { matrix } of after.transform.baseVal) move(holder, matrix);
       holder.append(frame);
       space = after;
     }
     holder.setAttribute(MARK, '');
-    const m = space.getScreenCTM().inverse().translate(x, y);
-    frame.setAttribute('transform', `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})`);
+    move(frame, space.getScreenCTM().inverse().translate(x, y));
     if (old) old.remove();
     after.after(holder);
     return { holder, paint };
