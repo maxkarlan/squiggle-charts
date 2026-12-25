@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Squiggle Charts",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Redraws price charts, on any site, as one long rainbow squiggle.",
   "minimum_chrome_version": "119",
   "permissions": ["storage", "scripting", "activeTab"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
   "action": { "default_popup": "popup.html", "default_title": "Squiggle Charts" },
-  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
 }
